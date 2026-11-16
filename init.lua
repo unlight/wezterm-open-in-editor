@@ -1,0 +1,232 @@
+-- Кликабельные file:line:column в WezTerm с открытием в редакторе.
+local wezterm = require 'wezterm'
+
+local M = {}
+
+local DEFAULT_SETTINGS = {
+  command = 'subl',
+  args = { '{file}:{line}:{column}' },
+  extensions = {
+    'js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'json', 'md',
+    'py', 'go', 'rs', 'java', 'kt', 'lua', 'sh',
+    'css', 'scss', 'html', 'vue', 'svelte',
+    'rb', 'php', 'cs', 'c', 'h', 'cpp', 'hpp',
+    'yaml', 'yml', 'toml', 'sql',
+  },
+}
+
+local URI_SCHEME = 'open-in-editor'
+local event_registered = false
+
+local PATH_SEGMENT = [[[^\s:`()'"/]+]]
+
+local function escape_regex_pattern(value)
+  return (value:gsub('[%(%)%.%%%+%-%*%?%[%]%^%$]', '\\%0'))
+end
+
+-- Собирает регулярное выражение для путей с нужными расширениями.
+local function build_regex(extensions)
+  local alternatives = {}
+  for _, extension in ipairs(extensions or {}) do
+    local normalized = extension:gsub('^%.', '')
+    if normalized ~= '' then
+      alternatives[#alternatives + 1] = escape_regex_pattern(normalized)
+    end
+  end
+  if #alternatives == 0 then
+    return '(?!)'
+  end
+  table.sort(alternatives, function(a, b) return #a > #b end)
+  return table.concat({
+    '(?<![\\w.:/\\-])',
+    '(?:file://)?',
+    '(?:(?:/|~/|(?:\\.{1,2}/)*)',
+    PATH_SEGMENT,
+    '(?:/', PATH_SEGMENT, ')*\\.(?:',
+    table.concat(alternatives, '|'),
+    ')(?![0-9A-Za-z_+~-]))',
+    '(?::\\d{1,7}(?!\\d)(?::\\d{1,7}(?!\\d))?)?',
+  })
+end
+
+local function percent_decode(value)
+  return (value:gsub('%%(%x%x)', function(hex)
+    return string.char(tonumber(hex, 16))
+  end))
+end
+
+-- Разбирает URI вида "путь[:строка[:столбец]]".
+local function parse_target(value)
+  local path, line, column = value, nil, nil
+  local parsed_path, parsed_line, parsed_column = value:match('^(.*):(%d+):(%d+)$')
+  if parsed_path then
+    path, line, column = parsed_path, tonumber(parsed_line), tonumber(parsed_column)
+  else
+    local path_only, line_only = value:match('^(.*):(%d+)$')
+    if path_only then
+      path, line = path_only, tonumber(line_only)
+    end
+  end
+  if path:sub(1, 7) == 'file://' then
+    path = percent_decode(path:sub(8))
+  end
+  if path == '' then
+    return nil
+  end
+  return {
+    path = path,
+    line = line or 1,
+    column = column or 1,
+  }
+end
+
+local function normalize_path(path)
+  local absolute = path:sub(1, 1) == '/'
+  local parts = {}
+  for part in path:gmatch('[^/]+') do
+    if part == '..' then
+      if #parts > 0 and parts[#parts] ~= '..' then
+        table.remove(parts)
+      elseif not absolute then
+        parts[#parts + 1] = '..'
+      end
+    elseif part ~= '.' then
+      parts[#parts + 1] = part
+    end
+  end
+  local joined = table.concat(parts, '/')
+  if absolute then
+    return '/' .. joined
+  end
+  return joined
+end
+
+local function expand_home(path)
+  if path == '~' then
+    return wezterm.home_dir
+  end
+  if path:sub(1, 2) == '~/' then
+    return wezterm.home_dir .. path:sub(2)
+  end
+  return path
+end
+
+-- Приводит путь к абсолютному, используя cwd терминала или домашний каталог.
+local function resolve_path(path, cwd)
+  local expanded = expand_home(path)
+  if expanded:sub(1, 1) ~= '/' then
+    local base = cwd
+    if not base or base == '' then
+      base = wezterm.home_dir
+    end
+    expanded = base .. '/' .. expanded
+  end
+  return normalize_path(expanded)
+end
+
+local function pane_working_directory(pane)
+  local ok, cwd = pcall(function()
+    return pane:get_current_working_dir()
+  end)
+  if not ok or not cwd then
+    return nil
+  end
+  local kind = type(cwd)
+  if kind == 'userdata' or kind == 'table' then
+    local scheme_ok, scheme = pcall(function() return cwd.scheme end)
+    local path_ok, file_path = pcall(function() return cwd.file_path end)
+    if scheme_ok and scheme == 'file' and path_ok and file_path then
+      return file_path
+    end
+  end
+  local text = tostring(cwd)
+  if text:sub(1, 7) == 'file://' then
+    return percent_decode(text:sub(8))
+  end
+  if text:sub(1, 1) == '/' then
+    return text
+  end
+  return nil
+end
+
+local function expand_arguments(arguments, file, line, column)
+  local expanded = {}
+  for _, argument in ipairs(arguments or {}) do
+    local value = argument:gsub('{file}', function() return file end)
+    value = value:gsub('{line}', function() return tostring(line) end)
+    value = value:gsub('{column}', function() return tostring(column) end)
+    expanded[#expanded + 1] = value
+  end
+  return expanded
+end
+
+local function launch_editor(pane, target, settings)
+  local cwd = pane_working_directory(pane)
+  local file = resolve_path(target.path, cwd)
+  local arguments = expand_arguments(settings.args, file, target.line, target.column)
+  local argv = { settings.command }
+  for _, value in ipairs(arguments) do
+    argv[#argv + 1] = value
+  end
+  local ok, err = pcall(wezterm.background_child_process, argv)
+  if not ok then
+    wezterm.log_error('open-in-editor: ' .. tostring(err))
+  end
+end
+
+function M.handle_uri(_, pane, uri, settings)
+  local prefix = settings.scheme .. ':'
+  if uri:sub(1, #prefix) ~= prefix then
+    return nil
+  end
+  local target = parse_target(uri:sub(#prefix + 1))
+  if not target then
+    return false
+  end
+  launch_editor(pane, target, settings)
+  return false
+end
+
+-- Добавляет правило подсветки и обработчик клика в конфиг WezTerm.
+function M.apply(config, options)
+  options = options or {}
+  local settings = {
+    command = options.command or DEFAULT_SETTINGS.command,
+    args = options.args or DEFAULT_SETTINGS.args,
+    extensions = options.extensions or DEFAULT_SETTINGS.extensions,
+    scheme = options.scheme or URI_SCHEME,
+  }
+
+  local base_rules = config.hyperlink_rules or wezterm.default_hyperlink_rules()
+  local rules = {
+    {
+      regex = build_regex(settings.extensions),
+      format = settings.scheme .. ':$0',
+      highlight = 0,
+    },
+  }
+  for _, rule in ipairs(base_rules) do
+    rules[#rules + 1] = rule
+  end
+  config.hyperlink_rules = rules
+
+  if not event_registered then
+    event_registered = true
+    wezterm.on('open-uri', function(window, pane, uri)
+      return M.handle_uri(window, pane, uri, settings)
+    end)
+  end
+
+  return settings
+end
+
+M._internal = {
+  build_regex = build_regex,
+  parse_target = parse_target,
+  resolve_path = resolve_path,
+  expand_arguments = expand_arguments,
+  pane_working_directory = pane_working_directory,
+  percent_decode = percent_decode,
+}
+
+return M
