@@ -55,18 +55,23 @@ assert_equal(
 )
 
 local args = internal.expand_arguments(
-  { '--goto', '{file}:{line}:{column}' },
+  { '--goto', '{file}:{line}:{column}', '{unknown}' },
   { file = '/x/y.ts', line = 3, column = 4 }
 )
 assert_equal(args[1], '--goto', 'argument 1')
 assert_equal(args[2], '/x/y.ts:3:4', 'argument placeholders')
+assert_equal(args[3], '{unknown}', 'unknown placeholder is kept')
 
-args = internal.expand_arguments(
-  { '{file}{suffix}', '{unknown}' },
-  { file = '/x/y.ts', line = 1, column = 1, suffix = '@handleClick' }
-)
-assert_equal(args[1], '/x/y.ts@handleClick', 'suffix placeholder')
-assert_equal(args[2], '{unknown}', 'unknown placeholder is kept')
+local position = internal.find_symbol_position('test/fixture.ts', 'handleClick', '@')
+assert_equal(position.line, 4, 'symbol declaration line')
+assert_equal(position.column, 17, 'symbol declaration column')
+position = internal.find_symbol_position('test/fixture.ts', 'handleClick', '#')
+assert_equal(position.line, 1, 'hash text search line')
+assert_equal(position.column, 4, 'hash text search column')
+position = internal.find_symbol_position('test/fixture.ts', 'Consumer.consume', '@')
+assert_equal(position.line, 9, 'dotted symbol line')
+assert_equal(position.column, 3, 'dotted symbol column')
+assert_equal(internal.find_symbol_position('test/fixture.ts', 'missing', '@'), nil, 'missing symbol')
 
 assert_equal(internal.build_regex({}), '(?!)', 'empty extensions')
 
@@ -91,9 +96,16 @@ module.handle_uri(nil, fake_pane, 'open-in-editor:src/main.ts:7:2', settings)
 assert_equal(captured[1], 'subl', 'editor command')
 assert_equal(captured[2], '/home/me/app/src/main.ts:7:2', 'opened file')
 module.handle_uri(nil, fake_pane, 'open-in-editor:src/handler.ts@handleClick', settings)
-assert_equal(captured[2], '/home/me/app/src/handler.ts@handleClick', 'opened symbol')
-module.handle_uri(nil, fake_pane, 'open-in-editor:src/handler.ts#handleClick', settings)
-assert_equal(captured[2], '/home/me/app/src/handler.ts#handleClick', 'opened hash symbol')
+assert_equal(captured[2], '/home/me/app/src/handler.ts:1:1', 'missing symbol fallback')
+local fixture_pane = {
+  get_current_working_dir = function()
+    return { scheme = 'file', file_path = '.' }
+  end,
+}
+module.handle_uri(nil, fixture_pane, 'open-in-editor:test/fixture.ts@handleClick', settings)
+assert_equal(captured[2], 'test/fixture.ts:4:17', 'opened symbol declaration')
+module.handle_uri(nil, fixture_pane, 'open-in-editor:test/fixture.ts#handleClick', settings)
+assert_equal(captured[2], 'test/fixture.ts:1:4', 'opened text match')
 wezterm.background_child_process = original_spawn
 assert_equal(
   module.handle_uri(nil, fake_pane, 'https://example.com', settings),

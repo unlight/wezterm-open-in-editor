@@ -16,8 +16,10 @@ relative/path.ts:1:2
 ~/app/index.js:10
 ```
 
-The `@symbol` and `#symbol` suffix is passed to the editor exactly as written,
-matching Sublime Text notation.
+Symbol links are resolved to a position in the file: `@name` searches for the
+declaration of `name`, `#text` jumps to the first literal match, and when
+nothing matches the file opens at line 1. The resolved position is passed to
+the editor as `file:line:column`.
 
 Quotes and backticks around a path are not included in the link:
 `` `src/handler.ts:31:17` `` opens `src/handler.ts`.
@@ -58,7 +60,7 @@ open_in_editor.apply(config, {
 | Option       | Default                               | Purpose |
 | ------------ | ------------------------------------- | ------- |
 | `command`    | `subl`                                | Editor executable |
-| `args`       | `{ '{file}{suffix}' }`                | Arguments, support `{file}`, `{line}`, `{column}`, `{suffix}` |
+| `args`       | `{ '{file}:{line}:{column}' }`        | Arguments, support `{file}`, `{line}`, `{column}` |
 | `extensions` | `js`, `ts`, `tsx`, `json`, `md`, ...  | Extensions without a dot, case-sensitive |
 | `scheme`     | `open-in-editor`                      | Internal URI scheme, no need to change |
 
@@ -66,17 +68,12 @@ Ready-made argument sets:
 
 | Editor     | `command` | `args`                                  |
 | ---------- | --------- | --------------------------------------- |
-| Sublime    | `subl`    | `{ '{file}{suffix}' }`                  |
+| Sublime    | `subl`    | `{ '{file}:{line}:{column}' }`          |
 | VS Code    | `code`    | `{ '--goto', '{file}:{line}:{column}' }` |
 | Cursor     | `cursor`  | `{ '--goto', '{file}:{line}:{column}' }` |
 | Zed        | `zed`     | `{ '{file}:{line}:{column}' }`          |
 | JetBrains  | `idea`    | `{ '--line', '{line}', '{file}' }`      |
 | Neovim     | `nvim`    | `{ '+call cursor({line},{column})', '{file}' }` |
-
-`{suffix}` expands to `:line:column` for line links and to `@symbol` or
-`#symbol`, whichever was clicked, for symbol links. Use it for editors that
-understand this notation; for editors that support only line and column, keep
-`{file}:{line}:{column}` and symbol links will open at line 1.
 
 Paths are resolved as follows:
 
@@ -90,10 +87,10 @@ Paths are resolved as follows:
 
 The module prepends a rule to `config.hyperlink_rules`, so it takes precedence
 over the built-in URL rules. Links are encoded with the internal `open-in-editor:`
-scheme with the clicked text, including any `:line:column` or `@symbol` /
-`#symbol` suffix, passed through verbatim. The `open-uri` event handler
-intercepts such URIs, assembles the command and launches the editor via
-`background_child_process`.
+scheme. For symbol links the module scans the file and replaces the suffix with
+the found `line:column`, so any editor that understands `file:line:column` opens
+at the definition. The `open-uri` event handler intercepts such URIs, assembles
+the command and launches the editor via `background_child_process`.
 
 A plain left click in WezTerm opens the link under the cursor. If you changed
 that behavior in `mouse_bindings`, bind `OpenLinkAtMouseCursor` to the desired
@@ -107,12 +104,16 @@ From the repository directory:
 wezterm --config-file test/run.lua show-keys --lua >/dev/null
 ```
 
-The test checks path parsing, normalization, arguments and rule loading.
+The test checks path parsing, normalization, symbol lookup, arguments and rule
+loading.
 
 ## Limitations
 
 - Links are matched only for the listed extensions.
 - Symbol names are limited to identifier-like text: letters, digits, `_`, `$`,
   `-`, and `.` separators between segments.
+- Symbol lookup is a text scan rather than the editor's symbol index: `@name`
+  matches the last dotted segment as a whole word and prefers declaration
+  lines, `#text` takes the first literal match.
 - Stack traces with URLs (`http://...`) are not intercepted: wezterm's default behavior applies to them.
 - Line and column are extracted only from the `:digits[:digits]` suffix; the `file.ts(12,5)` format is not supported.

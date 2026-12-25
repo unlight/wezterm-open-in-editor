@@ -5,7 +5,7 @@ local M = {}
 
 local DEFAULT_SETTINGS = {
   command = 'subl',
-  args = { '{file}{suffix}' },
+  args = { '{file}:{line}:{column}' },
   extensions = {
     'js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'json', 'md',
     'py', 'go', 'rs', 'java', 'kt', 'lua', 'sh',
@@ -173,11 +173,84 @@ local function pane_working_directory(pane)
   return nil
 end
 
-local function format_suffix(target)
-  if target.symbol then
-    return target.separator .. target.symbol
+local DECLARATION_KEYWORDS = {
+  'function', 'def', 'class', 'func', 'fn', 'interface', 'type',
+  'enum', 'struct', 'trait', 'impl', 'module', 'const', 'let', 'var',
+}
+
+-- Checks that a line declares the identifier at the given span.
+local function is_declaration(line, start_pos, end_pos)
+  local prefix = line:sub(1, start_pos - 1)
+  for _, keyword in ipairs(DECLARATION_KEYWORDS) do
+    local pattern = '%f[%w_$]' .. keyword .. '%f[^%w_$]%s+[%w_$%.:]*$'
+    if prefix:find(pattern) then
+      return true
+    end
   end
-  return ':' .. tostring(target.line) .. ':' .. tostring(target.column)
+  local rest = line:sub(end_pos + 1)
+  if rest:find('^%s*=') then
+    return true
+  end
+  local _, paren_end = rest:find('^%s*%b()')
+  return paren_end ~= nil and rest:sub(paren_end + 1):find('{', 1, true) ~= nil
+end
+
+local function find_word(line, word, from)
+  local position = from or 1
+  while true do
+    local start_pos, end_pos = line:find(word, position, true)
+    if not start_pos then
+      return nil
+    end
+    if not line:sub(start_pos - 1, start_pos - 1):match('[%w_$]')
+      and not line:sub(end_pos + 1, end_pos + 1):match('[%w_$]') then
+      return start_pos, end_pos
+    end
+    position = end_pos + 1
+  end
+end
+
+-- Finds a symbol line: "@" prefers declarations, "#" takes the first literal match.
+local function find_symbol_position(file, symbol, separator)
+  local handle = io.open(file, 'r')
+  if not handle then
+    return nil
+  end
+  local token = symbol:match('([^%.]+)$') or symbol
+  local first_match = nil
+  local position = nil
+  local line_number = 0
+  while true do
+    local line = handle:read('*l')
+    if not line then
+      break
+    end
+    line_number = line_number + 1
+    if separator == '#' then
+      local start_pos = line:find(symbol, 1, true)
+      if start_pos then
+        position = { line = line_number, column = start_pos }
+        break
+      end
+    else
+      local start_pos, end_pos = find_word(line, token, 1)
+      while start_pos do
+        if is_declaration(line, start_pos, end_pos) then
+          position = { line = line_number, column = start_pos }
+          break
+        end
+        if not first_match then
+          first_match = { line = line_number, column = start_pos }
+        end
+        start_pos, end_pos = find_word(line, token, end_pos + 1)
+      end
+      if position then
+        break
+      end
+    end
+  end
+  handle:close()
+  return position or first_match
 end
 
 local function expand_arguments(arguments, values)
@@ -191,11 +264,17 @@ end
 local function launch_editor(pane, target, settings)
   local cwd = pane_working_directory(pane)
   local file = resolve_path(target.path, cwd)
+  local line, column = target.line, target.column
+  if target.symbol then
+    local position = find_symbol_position(file, target.symbol, target.separator)
+    if position then
+      line, column = position.line, position.column
+    end
+  end
   local arguments = expand_arguments(settings.args, {
     file = file,
-    line = target.line,
-    column = target.column,
-    suffix = format_suffix(target),
+    line = line,
+    column = column,
   })
   local argv = { settings.command }
   for _, value in ipairs(arguments) do
@@ -258,6 +337,7 @@ M._internal = {
   parse_target = parse_target,
   resolve_path = resolve_path,
   expand_arguments = expand_arguments,
+  find_symbol_position = find_symbol_position,
   pane_working_directory = pane_working_directory,
   percent_decode = percent_decode,
 }
