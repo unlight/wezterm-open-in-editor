@@ -23,6 +23,21 @@ target = internal.parse_target('src/main.ts:7')
 assert_equal(target.path, 'src/main.ts', 'relative path')
 assert_equal(target.line, 7, 'relative line')
 
+target = internal.parse_target('src/handler.ts@handleClick')
+assert_equal(target.path, 'src/handler.ts', 'symbol path')
+assert_equal(target.symbol, 'handleClick', 'symbol')
+assert_equal(target.separator, '@', 'symbol separator')
+assert_equal(target.line, 1, 'symbol default line')
+
+target = internal.parse_target('src/handler.ts#Class.method')
+assert_equal(target.path, 'src/handler.ts', 'hash symbol path')
+assert_equal(target.symbol, 'Class.method', 'dotted symbol')
+assert_equal(target.separator, '#', 'hash separator')
+
+target = internal.parse_target('/home/roman/node_modules/@scope/main.ts')
+assert_equal(target.path, '/home/roman/node_modules/@scope/main.ts', 'at sign in path')
+assert_equal(target.symbol, nil, 'no symbol from path at sign')
+
 assert_equal(
   internal.resolve_path('src/main.ts', '/home/roman/app'),
   '/home/roman/app/src/main.ts',
@@ -41,12 +56,17 @@ assert_equal(
 
 local args = internal.expand_arguments(
   { '--goto', '{file}:{line}:{column}' },
-  '/x/y.ts',
-  3,
-  4
+  { file = '/x/y.ts', line = 3, column = 4 }
 )
 assert_equal(args[1], '--goto', 'argument 1')
 assert_equal(args[2], '/x/y.ts:3:4', 'argument placeholders')
+
+args = internal.expand_arguments(
+  { '{file}{suffix}', '{unknown}' },
+  { file = '/x/y.ts', line = 1, column = 1, suffix = '@handleClick' }
+)
+assert_equal(args[1], '/x/y.ts@handleClick', 'suffix placeholder')
+assert_equal(args[2], '{unknown}', 'unknown placeholder is kept')
 
 assert_equal(internal.build_regex({}), '(?!)', 'empty extensions')
 
@@ -68,9 +88,13 @@ local fake_pane = {
   end,
 }
 module.handle_uri(nil, fake_pane, 'open-in-editor:src/main.ts:7:2', settings)
-wezterm.background_child_process = original_spawn
 assert_equal(captured[1], 'subl', 'editor command')
 assert_equal(captured[2], '/home/roman/app/src/main.ts:7:2', 'opened file')
+module.handle_uri(nil, fake_pane, 'open-in-editor:src/handler.ts@handleClick', settings)
+assert_equal(captured[2], '/home/roman/app/src/handler.ts@handleClick', 'opened symbol')
+module.handle_uri(nil, fake_pane, 'open-in-editor:src/handler.ts#handleClick', settings)
+assert_equal(captured[2], '/home/roman/app/src/handler.ts#handleClick', 'opened hash symbol')
+wezterm.background_child_process = original_spawn
 assert_equal(
   module.handle_uri(nil, fake_pane, 'https://example.com', settings),
   nil,

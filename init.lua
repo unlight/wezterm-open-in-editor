@@ -5,7 +5,7 @@ local M = {}
 
 local DEFAULT_SETTINGS = {
   command = 'subl',
-  args = { '{file}:{line}:{column}' },
+  args = { '{file}{suffix}' },
   extensions = {
     'js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'json', 'md',
     'py', 'go', 'rs', 'java', 'kt', 'lua', 'sh',
@@ -19,6 +19,8 @@ local URI_SCHEME = 'open-in-editor'
 local event_registered = false
 
 local PATH_SEGMENT = [[[^\s:`()'"/]+]]
+local SYMBOL_REGEX = '[A-Za-z_$][\\w$-]*(?:\\.[A-Za-z_$][\\w$-]*)*'
+local SYMBOL_SEGMENT = '^[%a_$][%w_$%-]*$'
 
 local function escape_regex_pattern(value)
   return (value:gsub('[%(%)%.%%%+%-%*%?%[%]%^%$]', '\\%0'))
@@ -45,7 +47,9 @@ local function build_regex(extensions)
     '(?:/', PATH_SEGMENT, ')*\\.(?:',
     table.concat(alternatives, '|'),
     ')(?![0-9A-Za-z_+~-]))',
-    '(?::\\d{1,7}(?!\\d)(?::\\d{1,7}(?!\\d))?)?',
+    '(?::\\d{1,7}(?!\\d)(?::\\d{1,7}(?!\\d))?|[@#]',
+    SYMBOL_REGEX,
+    ')?',
   })
 end
 
@@ -55,16 +59,34 @@ local function percent_decode(value)
   end))
 end
 
--- Parses a URI of the form "path[:line[:column]]".
+-- Checks that a suffix after "@" or "#" is an identifier-like symbol.
+local function is_valid_symbol(value)
+  if value == '' or value:sub(1, 1) == '.' or value:sub(-1) == '.' or value:find('%.%.') then
+    return false
+  end
+  for segment in value:gmatch('[^%.]+') do
+    if not segment:match(SYMBOL_SEGMENT) then
+      return false
+    end
+  end
+  return true
+end
+
+-- Parses a URI of the form "path[:line[:column]]" or "path[@#]symbol".
 local function parse_target(value)
-  local path, line, column = value, nil, nil
-  local parsed_path, parsed_line, parsed_column = value:match('^(.*):(%d+):(%d+)$')
-  if parsed_path then
-    path, line, column = parsed_path, tonumber(parsed_line), tonumber(parsed_column)
+  local path, line, column, symbol, separator = value, nil, nil, nil, nil
+  local symbol_path, parsed_separator, parsed_symbol = value:match('^(.*)([@#])(.+)$')
+  if symbol_path and is_valid_symbol(parsed_symbol) then
+    path, symbol, separator = symbol_path, parsed_symbol, parsed_separator
   else
-    local path_only, line_only = value:match('^(.*):(%d+)$')
-    if path_only then
-      path, line = path_only, tonumber(line_only)
+    local parsed_path, parsed_line, parsed_column = path:match('^(.*):(%d+):(%d+)$')
+    if parsed_path then
+      path, line, column = parsed_path, tonumber(parsed_line), tonumber(parsed_column)
+    else
+      local path_only, line_only = path:match('^(.*):(%d+)$')
+      if path_only then
+        path, line = path_only, tonumber(line_only)
+      end
     end
   end
   if path:sub(1, 7) == 'file://' then
@@ -77,6 +99,8 @@ local function parse_target(value)
     path = path,
     line = line or 1,
     column = column or 1,
+    symbol = symbol,
+    separator = separator,
   }
 end
 
@@ -149,13 +173,17 @@ local function pane_working_directory(pane)
   return nil
 end
 
-local function expand_arguments(arguments, file, line, column)
+local function format_suffix(target)
+  if target.symbol then
+    return target.separator .. target.symbol
+  end
+  return ':' .. tostring(target.line) .. ':' .. tostring(target.column)
+end
+
+local function expand_arguments(arguments, values)
   local expanded = {}
   for _, argument in ipairs(arguments or {}) do
-    local value = argument:gsub('{file}', function() return file end)
-    value = value:gsub('{line}', function() return tostring(line) end)
-    value = value:gsub('{column}', function() return tostring(column) end)
-    expanded[#expanded + 1] = value
+    expanded[#expanded + 1] = (argument:gsub('{(%a+)}', values))
   end
   return expanded
 end
@@ -163,7 +191,12 @@ end
 local function launch_editor(pane, target, settings)
   local cwd = pane_working_directory(pane)
   local file = resolve_path(target.path, cwd)
-  local arguments = expand_arguments(settings.args, file, target.line, target.column)
+  local arguments = expand_arguments(settings.args, {
+    file = file,
+    line = target.line,
+    column = target.column,
+    suffix = format_suffix(target),
+  })
   local argv = { settings.command }
   for _, value in ipairs(arguments) do
     argv[#argv + 1] = value

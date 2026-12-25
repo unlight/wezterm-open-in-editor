@@ -1,8 +1,8 @@
 # wezterm-open-in-editor
 
-Makes `file:line:column` paths clickable in [WezTerm](https://wezterm.org)
-and opens them in your editor. Aimed at JavaScript stack traces, compiler and
-test output.
+Makes paths like `file:line:column`, `file@symbol` and `file#symbol` clickable
+in [WezTerm](https://wezterm.org) and opens them in your editor. Aimed at
+JavaScript stack traces, compiler and test output.
 
 Supported:
 
@@ -10,9 +10,14 @@ Supported:
 at Module.createConsumer (file:///home/me/app/kafka-consume.ts:44:9)
 src/handler.ts:31:17
 src/handler.ts
+src/handler.ts@handleClick
+src/handler.ts#handleClick
 relative/path.ts:1:2
 ~/Dev/app/index.js:10
 ```
+
+The `@symbol` and `#symbol` suffix is passed to the editor exactly as written,
+matching Sublime Text notation.
 
 Quotes and backticks around a path are not included in the link:
 `` `src/handler.ts:31:17` `` opens `src/handler.ts`.
@@ -50,7 +55,7 @@ open_in_editor.apply(config, {
 | Option       | Default                               | Purpose |
 | ------------ | ------------------------------------- | ------- |
 | `command`    | `subl`                                | Editor executable |
-| `args`       | `{ '{file}:{line}:{column}' }`        | Arguments, support `{file}`, `{line}`, `{column}` |
+| `args`       | `{ '{file}{suffix}' }`                | Arguments, support `{file}`, `{line}`, `{column}`, `{suffix}` |
 | `extensions` | `js`, `ts`, `tsx`, `json`, `md`, ...  | Extensions without a dot, case-sensitive |
 | `scheme`     | `open-in-editor`                      | Internal URI scheme, no need to change |
 
@@ -58,12 +63,17 @@ Ready-made argument sets:
 
 | Editor     | `command` | `args`                                  |
 | ---------- | --------- | --------------------------------------- |
-| Sublime    | `subl`    | `{ '{file}:{line}:{column}' }`          |
+| Sublime    | `subl`    | `{ '{file}{suffix}' }`                  |
 | VS Code    | `code`    | `{ '--goto', '{file}:{line}:{column}' }` |
 | Cursor     | `cursor`  | `{ '--goto', '{file}:{line}:{column}' }` |
 | Zed        | `zed`     | `{ '{file}:{line}:{column}' }`          |
 | JetBrains  | `idea`    | `{ '--line', '{line}', '{file}' }`      |
 | Neovim     | `nvim`    | `{ '+call cursor({line},{column})', '{file}' }` |
+
+`{suffix}` expands to `:line:column` for line links and to `@symbol` or
+`#symbol`, whichever was clicked, for symbol links. Use it for editors that
+understand this notation; for editors that support only line and column, keep
+`{file}:{line}:{column}` and symbol links will open at line 1.
 
 Paths are resolved as follows:
 
@@ -77,8 +87,10 @@ Paths are resolved as follows:
 
 The module prepends a rule to `config.hyperlink_rules`, so it takes precedence
 over the built-in URL rules. Links are encoded with the internal `open-in-editor:`
-scheme. The `open-uri` event handler intercepts such URIs, assembles the command
-and launches the editor via `background_child_process`.
+scheme with the clicked text, including any `:line:column` or `@symbol` /
+`#symbol` suffix, passed through verbatim. The `open-uri` event handler
+intercepts such URIs, assembles the command and launches the editor via
+`background_child_process`.
 
 A plain left click in WezTerm opens the link under the cursor. If you changed
 that behavior in `mouse_bindings`, bind `OpenLinkAtMouseCursor` to the desired
@@ -97,5 +109,7 @@ The test checks path parsing, normalization, arguments and rule loading.
 ## Limitations
 
 - Links are matched only for the listed extensions.
+- Symbol names are limited to identifier-like text: letters, digits, `_`, `$`,
+  `-`, and `.` separators between segments.
 - Stack traces with URLs (`http://...`) are not intercepted: wezterm's default behavior applies to them.
 - Line and column are extracted only from the `:digits[:digits]` suffix; the `file.ts(12,5)` format is not supported.
