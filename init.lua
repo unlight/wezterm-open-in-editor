@@ -1,4 +1,4 @@
--- Кликабельные file:line:column в WezTerm с открытием в редакторе.
+-- Clickable file:line:column paths in WezTerm that open in an editor.
 local wezterm = require 'wezterm'
 
 local M = {}
@@ -24,7 +24,7 @@ local function escape_regex_pattern(value)
   return (value:gsub('[%(%)%.%%%+%-%*%?%[%]%^%$]', '\\%0'))
 end
 
--- Собирает регулярное выражение для путей с нужными расширениями.
+-- Builds a regex matching paths with the configured extensions.
 local function build_regex(extensions)
   local alternatives = {}
   for _, extension in ipairs(extensions or {}) do
@@ -55,7 +55,7 @@ local function percent_decode(value)
   end))
 end
 
--- Разбирает URI вида "путь[:строка[:столбец]]".
+-- Parses a URI of the form "path[:line[:column]]".
 local function parse_target(value)
   local path, line, column = value, nil, nil
   local parsed_path, parsed_line, parsed_column = value:match('^(.*):(%d+):(%d+)$')
@@ -111,7 +111,7 @@ local function expand_home(path)
   return path
 end
 
--- Приводит путь к абсолютному, используя cwd терминала или домашний каталог.
+-- Resolves the path to absolute using the terminal cwd or the home directory.
 local function resolve_path(path, cwd)
   local expanded = expand_home(path)
   if expanded:sub(1, 1) ~= '/' then
@@ -187,7 +187,7 @@ function M.handle_uri(_, pane, uri, settings)
   return false
 end
 
--- Добавляет правило подсветки и обработчик клика в конфиг WezTerm.
+-- Adds the hyperlink rule and click handler to the WezTerm config.
 function M.apply(config, options)
   options = options or {}
   local settings = {
