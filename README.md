@@ -1,10 +1,10 @@
 # wezterm-open-in-editor
 
-Делает пути вида `file:line:column` кликабельными в [WezTerm](https://wezterm.org)
-и открывает их в редакторе. Рассчитано на стектрейсы JavaScript, вывод
-компиляторов и тестов.
+Makes `file:line:column` paths clickable in [WezTerm](https://wezterm.org)
+and opens them in your editor. Aimed at JavaScript stack traces, compiler and
+test output.
 
-Поддерживаются:
+Supported:
 
 ```
 at Module.createConsumer (file:///home/me/app/kafka-consume.ts:44:9)
@@ -14,30 +14,30 @@ relative/path.ts:1:2
 ~/Dev/app/index.js:10
 ```
 
-Кавычки и обратные кавычки вокруг пути не включаются в ссылку:
-`` `src/handler.ts:31:17` `` открывает `src/handler.ts`.
+Quotes and backticks around a path are not included in the link:
+`` `src/handler.ts:31:17` `` opens `src/handler.ts`.
 
-## Установка
+## Installation
 
-Скопируйте репозиторий или создайте симлинк в каталоге конфигурации WezTerm:
+Clone the repository or symlink it into your WezTerm configuration directory:
 
 ```sh
 ln -sfn ~/Dev/wezterm-open-in-editor/init.lua \
   ~/.config/wezterm/wezterm-open-in-editor.lua
 ```
 
-Подключите модуль в `~/.config/wezterm/wezterm.lua`:
+Require the module in `~/.config/wezterm/wezterm.lua`:
 
 ```lua
 local open_in_editor = require 'wezterm-open-in-editor'
 open_in_editor.apply(config)
 ```
 
-Перезапустите WezTerm или перезагрузите конфигурацию.
+Restart WezTerm or reload the configuration.
 
-## Настройка
+## Configuration
 
-`apply(config, options)` принимает необязательную таблицу:
+`apply(config, options)` accepts an optional table:
 
 ```lua
 open_in_editor.apply(config, {
@@ -47,16 +47,16 @@ open_in_editor.apply(config, {
 })
 ```
 
-| Параметр     | По умолчанию                          | Назначение |
-| ------------ | ------------------------------------- | ---------- |
-| `command`    | `subl`                                | Исполняемый файл редактора |
-| `args`       | `{ '{file}:{line}:{column}' }`        | Аргументы, поддерживают `{file}`, `{line}`, `{column}` |
-| `extensions` | `js`, `ts`, `tsx`, `json`, `md`, ...  | Расширения без точки, регистр важен |
-| `scheme`     | `open-in-editor`                      | Внутренняя схема URI, менять не нужно |
+| Option       | Default                               | Purpose |
+| ------------ | ------------------------------------- | ------- |
+| `command`    | `subl`                                | Editor executable |
+| `args`       | `{ '{file}:{line}:{column}' }`        | Arguments, support `{file}`, `{line}`, `{column}` |
+| `extensions` | `js`, `ts`, `tsx`, `json`, `md`, ...  | Extensions without a dot, case-sensitive |
+| `scheme`     | `open-in-editor`                      | Internal URI scheme, no need to change |
 
-Готовые наборы аргументов:
+Ready-made argument sets:
 
-| Редактор   | `command` | `args`                                  |
+| Editor     | `command` | `args`                                  |
 | ---------- | --------- | --------------------------------------- |
 | Sublime    | `subl`    | `{ '{file}:{line}:{column}' }`          |
 | VS Code    | `code`    | `{ '--goto', '{file}:{line}:{column}' }` |
@@ -65,39 +65,37 @@ open_in_editor.apply(config, {
 | JetBrains  | `idea`    | `{ '--line', '{line}', '{file}' }`      |
 | Neovim     | `nvim`    | `{ '+call cursor({line},{column})', '{file}' }` |
 
-Пути разрешаются так:
+Paths are resolved as follows:
 
-- абсолютные пути используются как есть;
-- `~/...` раскрывается в домашний каталог;
-- относительные пути считаются от текущего каталога панели, если WezTerm его знает, иначе от домашнего каталога;
-- префикс `file://` отбрасывается, процентное кодирование раскрывается;
-- строка и столбец необязательны, по умолчанию `1:1`.
+- absolute paths are used as is;
+- `~/...` expands to the home directory;
+- relative paths are resolved against the pane's current directory if WezTerm knows it, otherwise against the home directory;
+- the `file://` prefix is stripped and percent-encoding is decoded;
+- line and column are optional and default to `1:1`.
 
-## Как это работает
+## How it works
 
-Модуль добавляет правило в начало `config.hyperlink_rules`, поэтому оно
-срабатывает раньше встроенных правил для URL. Ссылка кодируется внутренней
-схемой `open-in-editor:`. Событие `open-uri` перехватывает такие URI,
-собирает команду и запускает редактор через `background_child_process`.
+The module prepends a rule to `config.hyperlink_rules`, so it takes precedence
+over the built-in URL rules. Links are encoded with the internal `open-in-editor:`
+scheme. The `open-uri` event handler intercepts such URIs, assembles the command
+and launches the editor via `background_child_process`.
 
-Стандартный левый клик в WezTerm открывает ссылку под курсором. Если в
-`mouse_bindings` это поведение изменено, привяжите `OpenLinkAtMouseCursor`
-к нужному клику.
+A plain left click in WezTerm opens the link under the cursor. If you changed
+that behavior in `mouse_bindings`, bind `OpenLinkAtMouseCursor` to the desired
+click.
 
-## Проверка
+## Verification
 
-Из каталога репозитория:
+From the repository directory:
 
 ```sh
 wezterm --config-file test/run.lua show-keys --lua >/dev/null
 ```
 
-Тест проверяет разбор путей, нормализацию, аргументы и загрузку правила.
+The test checks path parsing, normalization, arguments and rule loading.
 
-## Ограничения
+## Limitations
 
-- Ссылки ищутся только среди перечисленных расширений.
-- Стектрейсы с URL (`http://...`) не перехватываются: для них остаётся
-  стандартное поведение WezTerm.
-- Строка и столбец извлекаются только из суффикса `:digits[:digits]`;
-  формат `file.ts(12,5)` не поддерживается.
+- Links are matched only for the listed extensions.
+- Stack traces with URLs (`http://...`) are not intercepted: wezterm's default behavior applies to them.
+- Line and column are extracted only from the `:digits[:digits]` suffix; the `file.ts(12,5)` format is not supported.
