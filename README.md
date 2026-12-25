@@ -13,7 +13,7 @@ src/handler.ts
 src/handler.ts@handleClick
 src/handler.ts#handleClick
 relative/path.ts:1:2
-~/Dev/app/index.js:10
+~/app/index.js:10
 ```
 
 The `@symbol` and `#symbol` suffix is passed to the editor exactly as written,
@@ -24,12 +24,15 @@ Quotes and backticks around a path are not included in the link:
 
 ## Installation
 
-Clone the repository or symlink it into your WezTerm configuration directory:
+Clone the repository into your WezTerm configuration directory:
 
 ```sh
-ln -sfn ~/Dev/wezterm-open-in-editor/init.lua \
-  ~/.config/wezterm/wezterm-open-in-editor.lua
+git clone https://github.com/unlight/wezterm-open-in-editor.git \
+  ~/.config/wezterm/wezterm-open-in-editor
 ```
+
+If you put the repository somewhere else, symlink its `init.lua` to
+`~/.config/wezterm/wezterm-open-in-editor.lua`.
 
 Require the module in `~/.config/wezterm/wezterm.lua`:
 

@@ -9,13 +9,13 @@ local function assert_equal(actual, expected, label)
   end
 end
 
-local target = internal.parse_target('/home/roman/app/main.ts:12:5')
-assert_equal(target.path, '/home/roman/app/main.ts', 'absolute path')
+local target = internal.parse_target('/home/me/app/main.ts:12:5')
+assert_equal(target.path, '/home/me/app/main.ts', 'absolute path')
 assert_equal(target.line, 12, 'line')
 assert_equal(target.column, 5, 'column')
 
-target = internal.parse_target('file:///home/roman/my%20app/main.ts')
-assert_equal(target.path, '/home/roman/my app/main.ts', 'decoded file URL')
+target = internal.parse_target('file:///home/me/my%20app/main.ts')
+assert_equal(target.path, '/home/me/my app/main.ts', 'decoded file URL')
 assert_equal(target.line, 1, 'default line')
 assert_equal(target.column, 1, 'default column')
 
@@ -34,18 +34,18 @@ assert_equal(target.path, 'src/handler.ts', 'hash symbol path')
 assert_equal(target.symbol, 'Class.method', 'dotted symbol')
 assert_equal(target.separator, '#', 'hash separator')
 
-target = internal.parse_target('/home/roman/node_modules/@scope/main.ts')
-assert_equal(target.path, '/home/roman/node_modules/@scope/main.ts', 'at sign in path')
+target = internal.parse_target('/home/me/node_modules/@scope/main.ts')
+assert_equal(target.path, '/home/me/node_modules/@scope/main.ts', 'at sign in path')
 assert_equal(target.symbol, nil, 'no symbol from path at sign')
 
 assert_equal(
-  internal.resolve_path('src/main.ts', '/home/roman/app'),
-  '/home/roman/app/src/main.ts',
+  internal.resolve_path('src/main.ts', '/home/me/app'),
+  '/home/me/app/src/main.ts',
   'resolve relative'
 )
 assert_equal(
-  internal.resolve_path('./src/../lib/main.ts', '/home/roman/app'),
-  '/home/roman/app/lib/main.ts',
+  internal.resolve_path('./src/../lib/main.ts', '/home/me/app'),
+  '/home/me/app/lib/main.ts',
   'normalize path'
 )
 assert_equal(
@@ -84,16 +84,16 @@ local original_spawn = wezterm.background_child_process
 wezterm.background_child_process = function(argv) captured = argv end
 local fake_pane = {
   get_current_working_dir = function()
-    return { scheme = 'file', file_path = '/home/roman/app' }
+    return { scheme = 'file', file_path = '/home/me/app' }
   end,
 }
 module.handle_uri(nil, fake_pane, 'open-in-editor:src/main.ts:7:2', settings)
 assert_equal(captured[1], 'subl', 'editor command')
-assert_equal(captured[2], '/home/roman/app/src/main.ts:7:2', 'opened file')
+assert_equal(captured[2], '/home/me/app/src/main.ts:7:2', 'opened file')
 module.handle_uri(nil, fake_pane, 'open-in-editor:src/handler.ts@handleClick', settings)
-assert_equal(captured[2], '/home/roman/app/src/handler.ts@handleClick', 'opened symbol')
+assert_equal(captured[2], '/home/me/app/src/handler.ts@handleClick', 'opened symbol')
 module.handle_uri(nil, fake_pane, 'open-in-editor:src/handler.ts#handleClick', settings)
-assert_equal(captured[2], '/home/roman/app/src/handler.ts#handleClick', 'opened hash symbol')
+assert_equal(captured[2], '/home/me/app/src/handler.ts#handleClick', 'opened hash symbol')
 wezterm.background_child_process = original_spawn
 assert_equal(
   module.handle_uri(nil, fake_pane, 'https://example.com', settings),
